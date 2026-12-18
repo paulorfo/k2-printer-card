@@ -1,0 +1,55 @@
+<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>K2 Printer Card mock</title>
+<!-- Offline test page: a fake Moonraker (WebSocket stub) and a fake hass object. Open with ?idle, ?nocfs, ?nohost or ?offline; ?live=<printer address> talks to a real Moonraker instead. -->
+<style>body{margin:0;padding:12px;background:#131518;font-family:Roboto,"Segoe UI",sans-serif;color:#E2E4E7;--primary-color:#5B9BD8;--primary-text-color:#E2E4E7;--secondary-text-color:#A0A5AB;--divider-color:rgba(255,255,255,.08);--warning-color:#F0B350;--error-color:#E0675A;--success-color:#6BBF8A;--card-background-color:#1F2226}
+ha-card{display:block;background:#1F2226;border-radius:16px}ha-icon{display:inline-block;width:18px;height:18px;border-radius:4px;background:rgba(255,255,255,.12)}#w{max-width:460px}</style>
+<div id="w"></div>
+<script>
+customElements.define('ha-card', class extends HTMLElement {}); customElements.define('ha-icon', class extends HTMLElement {});
+window.errs = []; window.sent = []; addEventListener('error', (e) => errs.push(e.message + ' @' + e.lineno)); addEventListener('unhandledrejection', (e) => errs.push('rej ' + (e.reason && e.reason.stack || e.reason)));
+const Q = location.search, now = Date.now() / 1000;
+const T1 = { state: 'connect', filament: 'B', temperature: '24', dry_and_humidity: '46', sn: '123', material_type: ['101001', '101001', '-1', '103001'], color_value: ['0FF7700', '0228B22', '-1', '0222222'], remain_len: ['0', '0', '-1', '0'] };
+const S = {
+  webhooks: { state: 'ready' }, print_stats: { state: /idle/.test(Q) ? 'complete' : 'printing', filename: 'Benchy_PLA_1h2m.gcode', print_duration: 1500, total_duration: 1700 },
+  virtual_sdcard: { progress: 0.42, file_position: 420000, is_active: true, layer: 42, layer_count: 120 }, motion_report: { live_position: [120.5, 88.2, 12.4, 0] },
+  toolhead: { homed_axes: 'xyz', axis_minimum: [0, 0, 0], axis_maximum: [350, 350, 350], max_velocity: 800, max_accel: 20000, max_accel_to_decel: 20000, square_corner_velocity: 10 },
+  gcode_move: { speed_factor: 1, extrude_factor: 1, homing_origin: [0, 0, -0.05] }, extruder: { temperature: 219.6, target: 220, pressure_advance: 0.04, can_extrude: true },
+  heater_bed: { temperature: 60, target: 60 }, exclude_object: { objects: [{ name: 'A', polygon: [[100, 100], [150, 100], [150, 150], [100, 150]] }, { name: 'B', polygon: [[200, 200], [240, 200], [240, 240], [200, 240]] }], excluded_objects: [], current_object: 'A' },
+  bed_mesh: { profile_name: 'default', mesh_min: [10, 10], mesh_max: [340, 340], probed_matrix: [[0.01, 0.02, 0.0], [0.03, -0.02, 0.01], [0.0, 0.05, -0.04]], mesh_matrix: [[0.01, 0.02, 0.0], [0.03, -0.02, 0.01], [0.0, 0.05, -0.04]], profiles: { default: { points: [[0.01, 0.02, 0.0], [0.03, -0.02, 0.01], [0.0, 0.05, -0.04]], mesh_params: { min_x: 10, min_y: 10, max_x: 340, max_y: 340 } } } },
+  box: /nocfs/.test(Q) ? undefined : { enable: 1, state: 'connect', map: { T1A: 'T1A', T1B: 'T1B', T1C: 'T1C', T1D: 'T1D' }, same_material: [['101001', 'FF7700', ['T1A', 'T1B'], 'PLA'], ['103001', '222222', ['T1D'], 'PETG']], T1, T2: { state: 'None', sn: '-1', material_type: ['-1', '-1', '-1', '-1'] } },
+  configfile: { settings: { printer: { max_velocity: 800, max_accel: 20000, max_accel_to_decel: 20000, square_corner_velocity: 10 }, 'gcode_macro load_filament': { gcode: '{% set t = params.TEMP|default(220) %}', description: 'Load filament' }, 'gcode_macro pid_bed': { gcode: '' } } },
+};
+if (!S.box) delete S.box;
+const spools = [{ id: 1, location: 'Slot 1', remaining_weight: 700, initial_weight: 1000, filament: { name: 'Orange', material: 'PLA', color_hex: 'FF7700', settings_extruder_temp: 215, vendor: { name: 'Acme' } } },
+  { id: 2, location: 'Slot 2', remaining_weight: 150, initial_weight: 1000, filament: { name: 'Green', material: 'PLA', color_hex: '228B22' } },
+  { id: 3, location: 'Shelf', remaining_weight: 900, initial_weight: 1000, filament: { name: 'Black', material: 'PETG', color_hex: '222222' } }];
+const md = { estimated_time: 3720, filament_weight_total: 12.3, layer_height: 0.2, first_layer_extr_temp: 220, first_layer_bed_temp: 60, filament_weights: [12.3], filament_type: 'PLA', filament_colors: ['#FF7700'], thumbnails: [] };
+const R = {
+  'server.info': { klippy_state: 'ready' }, 'printer.objects.list': { objects: Object.keys(S).concat('webhooks') },
+  'server.files.list': [{ path: 'Benchy_PLA_1h2m.gcode', modified: now - 3600, size: 1e6 }, { path: 'Box_PETG_2h.gcode', modified: now - 86400, size: 2e6 }],
+  'server.history.list': { jobs: [{ filename: 'Box_PETG_2h.gcode', status: 'completed', start_time: now - 90000, print_duration: 7000, filament_used: 4000, exists: true, metadata: md }] },
+  'server.history.totals': { job_totals: { total_jobs: 10, total_time: 1e5, total_print_time: 9e4, total_filament_used: 5e4, longest_job: 2e4, longest_print: 2e4 } },
+  'server.job_queue.status': { queued_jobs: [] }, 'server.spoolman.status': { spool_id: 2, spoolman_connected: true },
+  'server.spoolman.proxy': { response: spools }, 'server.files.metadata': md, 'printer.gcode.help': { G28: '', M104: '', LOAD_FILAMENT: '', PID_BED: '', BED_LEVELING: '', CXSAVE_CONFIG: '' },
+  'server.gcode_store': { gcode_store: [{ message: 'G28', time: now - 50, type: 'command' }, { message: '// homing done', time: now - 49, type: 'response' }] },
+  'server.database.get_item': { value: [] }, 'server.files.list:timelapse': [],
+};
+if (/live/.test(Q)) { const o = WebSocket.prototype.send; window.calls = []; WebSocket.prototype.send = function (t) { try { calls.push(JSON.parse(t).method); } catch (e) { /* not JSON */ } return o.call(this, t); }; }
+if (!/live/.test(Q)) window.WebSocket = class { constructor(u) { window.wsurl = u; this.readyState = 0; if (/offline/.test(Q)) { setTimeout(() => this.onclose && this.onclose(), 50); return; } setTimeout(() => { this.readyState = 1; this.onopen(); }, 50); }
+  close() { this.readyState = 3; } out(o) { setTimeout(() => this.onmessage && this.onmessage({ data: JSON.stringify(o) }), 20); }
+  send(t) { const { method: m, params: p, id } = JSON.parse(t); let r = R[m];
+    if (m === 'server.files.list' && p.root === 'timelapse') r = [];
+    if (m === 'printer.objects.subscribe' || m === 'printer.objects.query') r = { status: JSON.parse(JSON.stringify(S)) };
+    if (!/list|info|metadata|totals|status|query|proxy|subscribe|help|store|get_item/.test(m)) sent.push(m + ' ' + JSON.stringify(p));
+    if (r === undefined) r = 'ok'; this.out({ jsonrpc: '2.0', id, result: r }); } };
+const st = (v, a = {}) => ({ state: String(v), attributes: a, last_changed: new Date().toISOString() });
+window.hass = { states: { 'sensor.k2_extruder_temperature': st(219.6, { unit_of_measurement: '°C' }), 'number.k2_extruder_target': st(220, { min: 0, max: 350, step: 1, unit_of_measurement: '°C' }),
+  'sensor.k2_bed_temperature': st(60), 'number.k2_bed_target': st(60, { min: 0, max: 120, step: 1 }), 'sensor.k2_chamber_temp': st(38), 'sensor.k2_mcu_temp': st(45) },
+  entities: {}, devices: {}, callService: async (...a) => { sent.push('svc ' + JSON.stringify(a)); }, callWS: async (m) => ({}), connection: { sendMessagePromise: async () => ({}) } };
+</script>
+<script type="module">
+await import('../k2-printer-card.js?' + Date.now());
+const C = customElements.get('k2-printer-card'), stub = C.getStubConfig(hass);
+window.stub = stub;
+const cfg = { type: 'custom:k2-printer-card', ...stub, host: /nohost/.test(Q) ? undefined : (new URLSearchParams(Q).get('live') || '192.168.1.50'), show_spoolman: true, panels: ['print', 'temperatures', 'toolhead', 'extruder', 'machine', 'heightmap', 'macros', 'console', 'timelapse'], macros: ['LOAD_FILAMENT: Load', 'PID_BED'] };
+const el = document.createElement('k2-printer-card'); el.setConfig(cfg); el.hass = hass; document.getElementById('w').append(el); window.card = el;
+</script>
