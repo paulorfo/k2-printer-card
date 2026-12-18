@@ -11,6 +11,14 @@ The card talks straight to the printer's **Moonraker** (the same channel Fluidd 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 ![version](https://img.shields.io/github/v/release/paulorfo/k2-printer-card)
 
+> [!WARNING]
+> **Use at your own risk.** This card sends commands straight to your printer: it can heat the nozzle and bed, move the toolhead, extrude filament, run macros, start, pause and cancel prints, delete files and save the printer config. A wrong tap or a bug can ruin a print, waste filament or damage the printer. Never leave a printer you control from here unattended.
+>
+> - It is a personal project shared **as is**, with **no warranty and no support**. Questions, issues and requests may never get an answer.
+> - It was made and tested on **one K2 Pro** with custom macros. Other K2 models, firmware versions and setups were not tested, and some features only work with extra macros (see [Good to know](#good-to-know)).
+> - It is **not affiliated with or endorsed by Creality**, Moonraker, Klipper or Spoolman.
+> - If you are not comfortable with what Moonraker and G-code can do to your printer, do not install it.
+
 | Printer, CFS and Spoolman | Starting a print |
 | --- | --- |
 | <img src="images/overview.png" width="380" alt="Card with the print, CFS and Spoolman sections open"> | <img src="images/print-dialog.png" width="380" alt="Print dialog with the CFS slot picker"> |
@@ -145,4 +153,4 @@ trusted_clients:
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE), including its "no warranty" and "no liability" terms: the authors are not responsible for any damage to your printer, your prints or anything else.
