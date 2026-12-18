@@ -1,10 +1,10 @@
 <!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>K2 Printer Card mock</title>
 <!-- Offline test page: a fake Moonraker (WebSocket stub) and a fake hass object. Open with ?idle, ?nocfs, ?nohost or ?offline; ?live=<printer address> talks to a real Moonraker instead. -->
 <style>body{margin:0;padding:12px;background:#131518;font-family:Roboto,"Segoe UI",sans-serif;color:#E2E4E7;--primary-color:#5B9BD8;--primary-text-color:#E2E4E7;--secondary-text-color:#A0A5AB;--divider-color:rgba(255,255,255,.08);--warning-color:#F0B350;--error-color:#E0675A;--success-color:#6BBF8A;--card-background-color:#1F2226}
-ha-card{display:block;background:#1F2226;border-radius:16px}ha-icon{display:inline-block;width:18px;height:18px;border-radius:4px;background:rgba(255,255,255,.12)}#w{max-width:460px}</style>
+ha-card{display:block;background:#1F2226;border-radius:16px}#w{max-width:460px}</style>
 <div id="w"></div>
 <script>
-customElements.define('ha-card', class extends HTMLElement {}); customElements.define('ha-icon', class extends HTMLElement {});
+customElements.define('ha-card', class extends HTMLElement {});
 window.errs = []; window.sent = []; addEventListener('error', (e) => errs.push(e.message + ' @' + e.lineno)); addEventListener('unhandledrejection', (e) => errs.push('rej ' + (e.reason && e.reason.stack || e.reason)));
 const Q = location.search, now = Date.now() / 1000;
 const T1 = { state: 'connect', filament: 'B', temperature: '24', dry_and_humidity: '46', sn: '123', material_type: ['101001', '101001', '-1', '103001'], color_value: ['0FF7700', '0228B22', '-1', '0222222'], remain_len: ['0', '0', '-1', '0'] };
@@ -47,9 +47,22 @@ window.hass = { states: { 'sensor.k2_extruder_temperature': st(219.6, { unit_of_
   entities: {}, devices: {}, callService: async (...a) => { sent.push('svc ' + JSON.stringify(a)); }, callWS: async (m) => ({}), connection: { sendMessagePromise: async () => ({}) } };
 </script>
 <script type="module">
+// real Material Design Icons when dev/_mdi.js exists (curl https://cdn.jsdelivr.net/npm/@mdi/js@7/mdi.js -o dev/_mdi.js), grey squares otherwise
+const mdi = await import('./_mdi.js').catch(() => null);
+customElements.define('ha-icon', class extends HTMLElement {
+  static get observedAttributes() { return ['icon']; }
+  connectedCallback() { this.draw(); } attributeChangedCallback() { this.draw(); }
+  draw() { const n = (this.getAttribute('icon') || '').replace(/^mdi:/, ''), k = 'mdi' + n.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(''), d = mdi && mdi[k];
+    this.style.cssText += ';display:inline-flex;vertical-align:middle;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);background:' + (d ? 'none' : 'rgba(255,255,255,.12)');
+    this.innerHTML = d ? `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="${d}"/></svg>` : ''; } });
 await import('../k2-printer-card.js?' + Date.now());
-const C = customElements.get('k2-printer-card'), stub = C.getStubConfig(hass);
+// live mode can also use real Home Assistant states and history saved as dev/_hass.json ({states, history})
+const real = /live/.test(Q) ? await fetch('./_hass.json').then((r) => r.ok ? r.json() : null).catch(() => null) : null;
+if (real) { Object.assign(hass.states, Object.fromEntries(Object.entries(real.states).map(([k, v]) => [k, { ...v, last_changed: new Date().toISOString() }])));
+  hass.callWS = async (m) => m.type === 'history/history_during_period' ? Object.fromEntries(m.entity_ids.map((i) => [i, real.history[i] || []])) : {}; }
+const C = customElements.get('k2-printer-card'), stub = C.getStubConfig(real ? { states: real.states } : hass);
 window.stub = stub;
 const cfg = { type: 'custom:k2-printer-card', ...stub, host: /nohost/.test(Q) ? undefined : (new URLSearchParams(Q).get('live') || '192.168.1.50'), show_spoolman: true, panels: ['print', 'temperatures', 'toolhead', 'extruder', 'machine', 'heightmap', 'macros', 'console', 'timelapse'], macros: ['LOAD_FILAMENT: Load', 'PID_BED'] };
+const op = new URLSearchParams(Q).get('open'); if (op) { cfg.open = op.split(','); Object.keys(localStorage).filter((k) => k.startsWith('k2pc-open-')).forEach((k) => localStorage.removeItem(k)); }
 const el = document.createElement('k2-printer-card'); el.setConfig(cfg); el.hass = hass; document.getElementById('w').append(el); window.card = el;
 </script>

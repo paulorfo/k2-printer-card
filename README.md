@@ -11,13 +11,13 @@ The card talks straight to the printer's **Moonraker** (the same channel Fluidd 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 ![version](https://img.shields.io/github/v/release/paulorfo/k2-printer-card)
 
-<!-- Screenshots: add the files to images/ and uncomment.
-![Printing, phone](images/printing.png)
+| Printer, CFS and Spoolman | Starting a print |
+| --- | --- |
+| <img src="images/overview.png" width="380" alt="Card with the print, CFS and Spoolman sections open"> | <img src="images/print-dialog.png" width="380" alt="Print dialog with the CFS slot picker"> |
 
-| CFS and Spoolman | Toolhead and heightmap | Visual editor |
+| Temperatures | Toolhead | Heightmap |
 | --- | --- | --- |
-| ![CFS](images/cfs.png) | ![Toolhead](images/toolhead.png) | ![Editor](images/editor.png) |
--->
+| <img src="images/temperatures.png" width="260" alt="Temperature targets and graph"> | <img src="images/toolhead.png" width="260" alt="Toolhead jog pad"> | <img src="images/heightmap.png" width="260" alt="Bed mesh in 3D"> |
 
 ## What you need
 
