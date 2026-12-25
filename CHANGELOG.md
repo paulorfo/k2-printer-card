@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 - 2026-12-25
+
+- A pop-up asks before anything that cannot be taken back or that moves the printer: pause, cancel, emergency stop, firmware restart, exclude object, delete file or mesh, clear or measure the mesh, a console command during a print, and running a macro (macros that only read run at once). It replaces the old "tap again"; taps in its first 450 ms are ignored, so a double tap cannot confirm it. Resetting the machine limits still takes two taps.
+- Files tab: delete several files at once (the select button, or Ctrl/Cmd + click). The file printing now is kept.
+- Starting a print from the external spool asks first.
+- After a print from the external spool, the next CFS print reminds you to pull that filament out of the tube. The card keeps the last source in Moonraker's database, so it only knows about prints started from the card (or a CFS that is still off).
+
 ## 1.0.0 - 2026-12-18
 
 First public release.

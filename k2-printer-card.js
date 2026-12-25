@@ -2,7 +2,7 @@
    A Creality K2 (Pro / Plus / Max) dashboard card with three optional modules: printer, CFS and Spoolman.
    It talks straight to the printer's Moonraker (the same channel Fluidd / Mainsail use), only while it is on screen,
    and reads temperature history from Home Assistant. https://github.com/paulorfo/k2-printer-card  MIT licence. */
-const K2_VERSION = '1.0.0';
+const K2_VERSION = '1.1.0';
 const TAG = 'k2-printer-card';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (n, st = '') => `<ha-icon icon="mdi:${n}"${st ? ` style="${st}"` : ''}></ha-icon>`;
@@ -144,7 +144,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .off{opacity:.4;pointer-events:none}
 .ctl{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--ln)}.ctl .sub{width:68px;flex:none}.ctl .sub b{display:block;color:var(--primary-text-color);font-size:13px;font-weight:500;margin-top:3px;white-space:nowrap}
 .sq{flex:0 0 42px;height:40px;padding:0}.grp{flex:1;display:flex;background:var(--in);border-radius:12px;overflow:hidden;height:40px}.grp button{flex:1;color:var(--mut);font-size:12px}.grp .on{background:rgba(91,155,216,.25);color:#8CC4EE}
-.num{display:flex;align-items:center;justify-content:center;width:92px;height:40px;border-radius:12px;background:rgba(0,0,0,.22);border:1px solid var(--ln);color:var(--mut)}.num input{width:42px;border:0;background:none;color:var(--primary-text-color);font:500 16px inherit;font-family:inherit;text-align:right;outline:0;margin-right:3px;padding:0}.num:focus-within{border-color:var(--a)}`;
+.num{display:flex;align-items:center;justify-content:center;width:92px;height:40px;border-radius:12px;background:rgba(0,0,0,.22);border:1px solid var(--ln);color:var(--mut)}.num input{width:42px;border:0;background:none;color:var(--primary-text-color);font:500 16px inherit;font-family:inherit;text-align:right;outline:0;margin-right:3px;padding:0}.num:focus-within{border-color:var(--a)}
+dialog.ask{--a:var(--primary-color,#5B9BD8);--in:var(--soft-inset,rgba(255,255,255,.07));--mut:var(--secondary-text-color,#A0A5AB);--ln:var(--divider-color);font-size:14px;border:2px solid var(--warning-color);border-radius:16px;padding:14px;width:min(330px,calc(100vw - 32px));box-sizing:border-box;background:#1F2226;color:#E2E4E7;animation:k2ask 1.6s ease-in-out infinite}@keyframes k2ask{0%,100%{box-shadow:0 0 0 0 rgba(240,179,80,.15)}50%{box-shadow:0 0 22px 4px rgba(240,179,80,.55)}}dialog.ask::backdrop{background:rgba(0,0,0,.65)}dialog.ask h3{margin:0 0 6px;font-size:17px;font-weight:600;color:var(--warning-color);line-height:1.3}dialog.ask p{margin:0 0 12px;font-size:13px;line-height:1.4;color:#C4C9CF}dialog.ask .row{gap:6px}dialog.ask .pill{height:38px;font-size:13px}dialog.ask.bad{border-color:var(--error-color,#E0453A);animation-name:k2askr}@keyframes k2askr{0%,100%{box-shadow:0 0 0 0 rgba(224,69,58,.15)}50%{box-shadow:0 0 22px 4px rgba(224,69,58,.6)}}dialog.ask.bad h3{color:var(--error-color,#E0453A)}dialog.ask.bad .pill.go{background:#B3372F}dialog.ask code{font-size:12px;background:rgba(255,255,255,.08);border-radius:5px;padding:1px 5px;word-break:break-all}`;
 
 const getSpools = async (m) => { const r = await m.rpc('server.spoolman.proxy', { request_method: 'GET', path: '/v1/spool', use_v2_response: true }); if (r.error) throw new Error(r.error.message || 'Spoolman did not answer'); return r.response.filter((s) => !s.archived); };
 // Spoolman location: "Slot 1".."Slot 4" = first CFS, "Slot 5".."Slot 8" = second CFS, and so on; "Ext" = the external spool holder
@@ -183,13 +184,13 @@ class K2Base extends HTMLElement {
   set hass(h) { const first = !this._h; this._h = h; if (first) this.later(0); }
   get hass() { return this._h; }
   connectedCallback() { this.start(); }
-  disconnectedCallback() { if (this.m) this.m.remove(this); clearTimeout(this.rt); this.rt = 0; clearTimeout(this.armT); this.armed = null; }
+  disconnectedCallback() { if (this.m) this.m.remove(this); clearTimeout(this.rt); this.rt = 0; clearTimeout(this.armT); this.armed = null; if (this.askDone) this.askDone(null); }
   start() {
     if (!this.m && !this.noMoon) return;
     if (!this.built) {
       this.built = true;
       this.shadowRoot.innerHTML = `<style>${CSS}${this.css()}</style><div class="hc">${this.frame()}</div>`;
-      this.shadowRoot.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) this.act(b.dataset.a, b.dataset.v, b); });
+      this.shadowRoot.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (!b) return; if (b.dataset.a === 'ask') { if (this.askDone && Date.now() - this.askAt > 450) this.askDone(b.dataset.v); } else this.act(b.dataset.a, b.dataset.v, b, e); });
       this.ready && this.ready();
     }
     if (!this.noMoon && this.m) this.m.add(this);
@@ -201,6 +202,11 @@ class K2Base extends HTMLElement {
   moon(what, data) { if (what === 'gcode' || what === 'cmd') { if (this.line) this.line(data, what); } else if (what === 'error') this.say(data); else if (what === 'lists') { this.lists && this.lists(); } else this.later(what === 'state' ? 0 : this.pace); }
   say(t, kind = 'bad') { clearTimeout(this.noteT); this.note = t ? [t, kind] : null; if (t) this.noteT = setTimeout(() => { this.note = null; this.later(0); }, 9000); this.later(0); }
   async run(p) { try { return await p; } catch (e) { this.say(e.message); return undefined; } }
+  // pop-up; resolves with the key of the button pressed (null = closed). bad = red look for actions that cannot be undone
+  ask(title, text, btns, bad) { let d = this.$('ask'); if (!d) { d = document.createElement('dialog'); d.id = 'ask'; d.className = 'ask'; this.shadowRoot.append(d); } if (this.askDone) this.askDone(null);
+    d.classList.toggle('bad', !!bad); d.innerHTML = `<h3>${esc(title)}</h3><p>${text}</p><div class="row">${btns.map(([k, l, c]) => `<button class="pill ${c || ''}" data-a="ask" data-v="${k}">${esc(l)}</button>`).join('')}</div>`;
+    return new Promise((r) => { this.askDone = (v) => { this.askDone = null; if (d.open) d.close(); r(v); }; d.onclose = () => { if (!d.open && this.askDone) this.askDone(null); }; /* a late close event of the last pop-up must not close this one */ this.askAt = Date.now(); /* taps in the first 450 ms are ignored: a double tap on Pause must not also press the pop-up button under the finger */ d.showModal(); }); }
+  async sure(title, text, ok, bad, no = 'Cancel') { return (await this.ask(title, text, [['no', no], ['ok', ok, 'go']], bad)) === 'ok'; }
   // first tap arms, second tap (within 4 s) runs
   arm(key) { if (this.armed === key) { clearTimeout(this.armT); this.armed = null; this.later(0); return true; } this.armed = key; clearTimeout(this.armT); this.armT = setTimeout(() => { this.armed = null; this.later(0); }, 4000); this.later(0); return false; }
   // live adjustments stay locked during a print until the padlock is opened (lock: false = never locked)
@@ -228,7 +234,8 @@ class K2PrintCard extends K2Base {
 select.in{height:38px;width:auto;max-width:190px;font-size:13px;padding:0 6px}select option{background:#1F2226;color:#E2E4E7}
 .sh{width:100%;height:36px;font-size:14px}.lg{padding:5px 0;font-size:13px}.lg b{font-weight:500}.ch{display:block;width:100%;margin-bottom:12px}svg text{font-size:10px;fill:var(--mut)}
 .sheet{margin-top:4px}.ln{border-top:1px solid var(--ln);padding:9px 0}.chk{display:flex;align-items:center;gap:10px;cursor:pointer}.chk input{width:22px;height:22px;accent-color:var(--a)}
-.ib{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--in);flex:none}`; }
+.ib{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:var(--in);flex:none}
+.seg button ha-icon{--mdc-icon-size:19px}.msb{gap:8px;margin:0 0 6px}.msb .pill{height:36px;font-size:13px}.pill.del{color:var(--error-color);background:rgba(224,103,90,.14)}.pill.off{opacity:.45}.mck{display:flex;padding:6px 0 6px 4px;cursor:pointer;--mdc-icon-size:24px}`; }
   frame() { return '<div id="head"></div><div id="nt"></div><div id="tabs"></div><div id="top"></div><div id="srch"></div><div id="body"></div>'; }
   ready() { this.shadowRoot.addEventListener('input', (e) => { if (e.target.id === 'q') { this.qs[this.cur] = e.target.value; this.max = 8; this.hmax = 10; this.draw(); } });
     this.shadowRoot.addEventListener('change', (e) => { const t = e.target; if (t.dataset.f) { this.sheet.sel[t.dataset.f] = +t.value; this.draw(); } });
@@ -265,7 +272,7 @@ select.in{height:38px;width:auto;max-width:190px;font-size:13px;padding:0 6px}se
   md(path) { const f = this.files.find((x) => x.path === path); return (f && f.md) || {}; }
   draw() {
     const m = this.m, up = m.state === 'ready', s = m.s, busy = up && m.busy, ps = s.print_stats || {};
-    if (!up) { this.put('head', `<div class="row">${icon(m.state === 'offline' ? 'printer-3d-off' : 'printer-3d')}<span>${esc(this.connText())}</span></div>${m.state === 'halted' ? `<div class="sub" style="margin-top:8px">${esc((s.webhooks || {}).state_message || '')}</div><div class="row" style="margin-top:10px"><button class="pill ${this.armed === 'fw' ? 'arm' : ''}" data-a="fw">${this.armed === 'fw' ? 'Tap again to restart' : 'Restart firmware'}</button></div>` : ''}`); }
+    if (!up) { this.put('head', `<div class="row">${icon(m.state === 'offline' ? 'printer-3d-off' : 'printer-3d')}<span>${esc(this.connText())}</span></div>${m.state === 'halted' ? `<div class="sub" style="margin-top:8px">${esc((s.webhooks || {}).state_message || '')}</div><div class="row" style="margin-top:10px"><button class="pill" data-a="fw">Restart firmware</button></div>` : ''}`); }
     else this.put('head', busy ? this.headBusy() : this.headIdle());
     this.put('nt', this.noteHtml());
     const live = m.ws && m.state !== 'offline' && m.state !== 'connecting';
@@ -284,7 +291,7 @@ select.in{height:38px;width:auto;max-width:190px;font-size:13px;padding:0 6px}se
     const left = d < 1 ? null : sl > 0 ? sl : est;
     return { p, est, sl, left, total: ps.total_duration }; }
   headBusy() { const ps = this.m.s.print_stats, t = this.times(), md = this.md(ps.filename), pr = this.m.job === 'printing', b = this.m.s.box, sl = this.slots(); const u = this.thumb(md, ps.filename, true);
-    const ext = !!b && cfsOff(b), as = !ext && sl ? activeSlot(b) : 0, at = as ? sl.find((x) => x.n === as) : null; const a = (k, l, i, c) => `<button class="pill ${this.armed === k ? 'arm' : c || ''}" data-a="${k}">${this.armed === k ? 'Tap again' : i + l}</button>`;
+    const ext = !!b && cfsOff(b), as = !ext && sl ? activeSlot(b) : 0, at = as ? sl.find((x) => x.n === as) : null; const a = (k, l, i, c) => `<button class="pill ${c || ''}" data-a="${k}">${i + l}</button>`;
     return `<div class="row" style="align-items:stretch;gap:14px"><div class="ph">${u ? `<img src="${esc(u)}" alt="">` : icon('cube-outline')}</div><div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between"><div><div class="it" style="display:block;border:0;padding:0"><span class="t" style="font-weight:500;font-size:14px">${esc(nice(ps.filename))}</span></div><div class="sub" style="margin-top:4px">${pr ? '' : 'Paused. '}${ext ? 'External spool' : at ? `Slot ${at.n}, ${esc(at.label)}` : ''}</div></div><div><div class="row" style="align-items:baseline"><span style="font-size:29px;font-weight:500;line-height:1">${Math.floor(t.p * 100)}%</span><span class="sub">${t.left == null ? 'Preparing' : dur(t.left) + ' left'}</span></div><div class="bar"><div style="width:${(t.p * 100).toFixed(1)}%"></div></div></div></div></div>
 <div class="row" style="margin-top:12px">${pr ? a('pause', 'Pause', icon('pause', 'color:var(--warning-color)')) : `<button class="pill go" data-a="resume">${icon('play')}Resume</button>`}${((this.m.s.exclude_object || {}).objects || []).length > 1 ? `<button class="pill" data-a="xo">${icon('selection-remove', 'color:#6DB0E0')}Exclude</button>` : ''}${a('cancel', 'Cancel', icon('close', 'color:#EA954A'))}${a('estop', 'Stop', icon('alert-octagon-outline'), 'hot')}</div>`; }
   headIdle() { const ps = this.m.s.print_stats || {}, w = { complete: 'Last print finished', cancelled: 'Last print was cancelled', error: 'Last print stopped with an error' }[ps.state]; const last = this.hist[0];
@@ -292,10 +299,17 @@ select.in{height:38px;width:auto;max-width:190px;font-size:13px;padding:0 6px}se
   status() { const s = this.m.s, ps = s.print_stats || {}, mr = s.motion_report || {}, v = s.virtual_sdcard || {}, t = this.times(), b = this.m.busy; if (!b) return '<div class="sub" style="padding:6px 0">Nothing is printing. Pick a file in the Files tab.</div>';
     const c = (l, x) => `<div><span>${l}</span><b>${x}</b></div>`;
     return `<div class="st" style="grid-template-columns:repeat(5,minmax(0,1fr))">${c('Layer', `${v.layer ?? '--'} / ${v.layer_count ?? '--'}`)}${c('Estimate', dur(t.est))}${c('Slicer', dur(t.sl))}${c('Total', dur(t.total))}${c('ETA', t.left == null ? '--' : clock(Math.round((Date.now() + t.left * 1000) / 6e4) * 6e4))}</div>`; }
+  // which spool the last print used, kept in Moonraker's database
+  async lastSrc() { try { return ((await this.m.rpc('server.database.get_item', { namespace: 'k2_card', key: 'last_source' })).value || {}).src || ''; } catch (e) { return ''; } }
   rowHtml(path, md, sub, end, a = 'open') { const u = this.thumb(md, path); return `<div class="it"><button class="it" style="border:0;padding:0;flex:1;min-width:0" data-a="${a}" data-v="${esc(path)}"><span class="th">${u ? `<img loading="lazy" src="${esc(u)}" alt="">` : icon('cube-outline')}</span><span style="flex:1;min-width:0"><span class="t">${esc(nice(path))}</span><span class="sub">${sub}</span></span></button>${end || ''}</div>`; }
   // printed = finished at least once (History says completed); a cancelled or failed print does not count
-  fileList() { const q = this.qs[1].toLowerCase(), done = new Set(this.hist.filter((j) => j.status === 'completed').map((j) => j.filename)); const r = this.files.filter((f) => (!q || f.path.toLowerCase().includes(q) || nice(f.path).toLowerCase().includes(q)) && (!this.f || done.has(f.path) === (this.f === 2)));
-    return `<div class="seg">${[[0, `All ${this.files.length}`], [1, 'Not printed'], [2, 'Printed']].map(([i, x]) => `<button data-a="flt" data-v="${i}" class="${i === this.f ? 'on' : ''}">${x}</button>`).join('')}</div>` + (r.slice(0, this.max).map((f) => { const md = f.md || {}; return this.rowHtml(f.path, md, [day(f.modified), md.estimated_time ? dur(md.estimated_time) : '', md.filament_weight_total ? Math.round(md.filament_weight_total) + ' g' : ''].filter(Boolean).join(' · '), this.fil(md).map((x) => `<span class="dot" style="background:${esc(x.color)}"></span>`).join('') + (done.has(f.path) ? icon('check', 'color:var(--success-color)') : '')); }).join('') || '<div class="sub" style="padding:10px 0">No files here</div>') + (r.length > this.max ? `<button class="pill" style="width:100%;margin-top:8px" data-a="more">Show all ${r.length}</button>` : ''); }
+  shown() { const q = this.qs[1].toLowerCase(), done = new Set(this.hist.filter((j) => j.status === 'completed').map((j) => j.filename)); return { done, r: this.files.filter((f) => (!q || f.path.toLowerCase().includes(q) || nice(f.path).toLowerCase().includes(q)) && (!this.f || done.has(f.path) === (this.f === 2))) }; }
+  // select mode: the Select button, or Ctrl/Cmd + click on a file; tapping a row then ticks it, and the bar deletes all ticked files at once
+  fileList() { const { done, r } = this.shown(), ms = this.ms; if (ms) for (const p of [...ms]) if (!this.files.some((f) => f.path === p)) ms.delete(p);
+    const all = ms && r.length > 0 && r.every((f) => ms.has(f.path));
+    return `<div class="seg">${[[0, `All ${this.files.length}`], [1, 'Not printed'], [2, 'Printed']].map(([i, x]) => `<button data-a="flt" data-v="${i}" class="${i === this.f ? 'on' : ''}">${x}</button>`).join('')}<button data-a="msel" class="${ms ? 'on' : ''}" style="flex:none;width:40px" aria-label="${ms ? 'Leave select mode' : 'Select several files'}" title="${ms ? 'Leave select mode' : 'Select several files'}">${icon(ms ? 'close' : 'checkbox-multiple-marked-outline')}</button></div>`
+      + (ms ? `<div class="row msb"><button class="pill" data-a="mall" style="flex:none;padding:0 12px">${icon(all ? 'checkbox-blank-off-outline' : 'checkbox-multiple-marked-outline')}${all ? 'None' : `All ${r.length}`}</button><span class="sub" style="flex:1;text-align:center">${ms.size} selected</span><button class="pill ${ms.size ? 'del' : 'off'}" data-a="mdel" style="flex:none;padding:0 12px" ${ms.size ? '' : 'disabled'}>${icon('trash-can-outline')}Delete${ms.size ? ' ' + ms.size : ''}</button></div>` : '')
+      + (r.slice(0, this.max).map((f) => { const md = f.md || {}, on = ms && ms.has(f.path); return this.rowHtml(f.path, md, [day(f.modified), md.estimated_time ? dur(md.estimated_time) : '', md.filament_weight_total ? Math.round(md.filament_weight_total) + ' g' : ''].filter(Boolean).join(' · '), this.fil(md).map((x) => `<span class="dot" style="background:${esc(x.color)}"></span>`).join('') + (done.has(f.path) ? icon('check', 'color:var(--success-color)') : '') + (ms ? `<span class="mck" data-a="mtog" data-v="${esc(f.path)}" role="checkbox" aria-checked="${!!on}">${icon(on ? 'checkbox-marked' : 'checkbox-blank-outline', on ? 'color:var(--a)' : 'color:var(--mut)')}</span>` : ''), ms ? 'mtog' : 'open'); }).join('') || '<div class="sub" style="padding:10px 0">No files here</div>') + (r.length > this.max ? `<button class="pill" style="width:100%;margin-top:8px" data-a="more">Show all ${r.length}</button>` : ''); }
   // one metric drives both charts: 0 = prints, 1 = filament, 2 = time
   val(j) { return this.met === 0 ? 1 : this.met === 1 ? Math.max(0, j.filament_used || 0) / 1000 : Math.max(0, j.print_duration || 0); }
   fmt(v) { return this.met === 0 ? String(Math.round(v)) : this.met === 1 ? `${v < 10 ? v.toFixed(1) : Math.round(v)} m` : dur(v); }
@@ -328,36 +342,54 @@ select.in{height:38px;width:auto;max-width:190px;font-size:13px;padding:0 6px}se
     const rows = fs.map((f) => { if (!sl || ext) return `<div class="ln row"><span class="dot" style="background:${esc(f.color)}"></span><span class="n">Filament ${f.n}</span><span class="sub">${esc(f.type)} · ${f.g.toFixed(1)} g</span></div>`; const n = h.sel[f.n] ?? this.mapOf(f.n), s = sl.find((x) => x.n === n); let w = ''; if (!s) { w = 'This filament has no CFS slot'; stop++; } else if (s.empty) { w = `Slot ${n} is empty`; stop++; } else if (s.type && f.type && s.type !== f.type) { w = `File is ${f.type}, Slot ${n} has ${s.type}`; warn++; }
       return `<div class="ln"><div class="row"><span class="dot" style="background:${esc(f.color)}"></span><div style="flex:1;min-width:0">Filament ${f.n}<div class="sub">${esc(f.type)} · ${f.g.toFixed(1)} g</div></div>${this.canMap ? `<select class="in" data-f="${f.n}" aria-label="Slot for filament ${f.n}" ${busy ? 'disabled' : ''}>${sl.map((x) => `<option value="${x.n}" ${x.n === n ? 'selected' : ''}>${x.n} - ${esc(x.label)}</option>`).join('')}</select>` : `<span class="sub" style="text-align:right;max-width:55%">${s ? `${s.color ? `<span class="dot" style="display:inline-block;vertical-align:-2px;margin-right:5px;background:${esc(s.color)}"></span>` : ''}Slot ${n} - ${esc(s.label)}` : ''}</span>`}</div>${w ? `<div class="row" style="color:var(--${s && s.empty ? 'error' : 'warning'}-color);font-size:12.5px;margin-top:6px">${icon('alert-outline')}${esc(w)}</div>` : ''}</div>`; }).join('');
     h.stop = stop; const c = (l, x) => `<div><span>${l}</span><b>${x}</b></div>`, st = this.starting;
-    return `<div class="sheet"><div class="row" style="gap:12px"><button class="ib" data-a="back" aria-label="Back">${icon('arrow-left')}</button><span style="flex:1;font-weight:500;line-height:1.35;overflow-wrap:anywhere">${esc(nice(h.path))}</span><button class="ib ${this.armed === 'del' ? 'arm' : ''}" style="${this.armed === 'del' ? 'width:auto;padding:0 10px;color:var(--warning-color)' : ''}" data-a="del" aria-label="Delete file">${this.armed === 'del' ? 'Tap again' : icon('trash-can-outline')}</button></div>
+    return `<div class="sheet"><div class="row" style="gap:12px"><button class="ib" data-a="back" aria-label="Back">${icon('arrow-left')}</button><span style="flex:1;font-weight:500;line-height:1.35;overflow-wrap:anywhere">${esc(nice(h.path))}</span><button class="ib" data-a="del" aria-label="Delete file">${icon('trash-can-outline')}</button></div>
 <div class="row" style="gap:14px;margin:12px 0"><div class="ph">${u ? `<img src="${esc(u)}" alt="">` : icon('cube-outline')}</div><div class="st" style="flex:1;grid-template-columns:1fr 1fr">${c('Time', dur(md.estimated_time))}${c('Filament', md.filament_weight_total ? Math.round(md.filament_weight_total) + ' g' : '--')}${c('Layer', md.layer_height ? md.layer_height + ' mm' : '--')}${c('Nozzle / Bed', md.first_layer_extr_temp ? `${md.first_layer_extr_temp} / ${md.first_layer_bed_temp} °C` : '--')}</div></div>
 ${box ? `<div class="seg" style="margin:0 0 6px">${[['cfs', 'CFS slots'], ['ext', 'External spool']].map(([k, x]) => `<button data-a="src" data-v="${k}" class="${(k === 'ext') === ext ? 'on' : ''}" ${k === 'cfs' && gone ? 'disabled style="opacity:.45"' : ''}>${x}</button>`).join('')}</div>${ext ? `<div class="ln sub">${gone ? 'The CFS is unplugged. ' : ''}Everything prints from the external spool; the CFS is turned off for this print${fs.length > 1 ? ', so colour changes in the file are skipped' : ''}.</div>${!gone && box.T1 && /^[A-D]$/.test(box.T1.filament) ? `<div class="row" style="color:var(--warning-color);font-size:12.5px;padding-bottom:8px">${icon('alert-outline')}Slot ${'ABCD'.indexOf(box.T1.filament) + 1} filament is still in the nozzle. Unload it first, then feed the external spool.</div>` : ''}` : ''}` : ''}${rows || '<div class="ln sub">This file has no filament details. It prints with the current slots.</div>'}
 ${busy || !ready ? `<div class="ln sub">${busy ? 'The printer is busy. You can add this file to the queue.' : esc(this.connText())}</div><div class="row"><button class="pill" data-a="addq">${icon('tray-plus')}Add to queue</button></div>` : `<div class="row ln"><button class="pill" data-a="addq">${icon('tray-plus')}Add to queue</button><button class="pill go ${st ? 'off' : ''}" data-a="print">${icon('printer-3d-nozzle')}${st ? 'Starting' : warn ? 'Print anyway' : 'Print'}</button></div>`}</div>`; }
   xoHtml() { const x = this.m.s.exclude_object || {}, t = this.m.s.toolhead || {}, mx = Math.max(...(t.axis_maximum || [300, 300]).slice(0, 2)), out = x.excluded_objects || [], names = (x.objects || []).map((o) => o.name); const nm = (o) => nice(o.replace(/\.STL.*$/i, '').replace(/_ID_\d+_COPY_\d+$/i, ''));
-    return `<div class="row" style="margin-bottom:8px"><button class="ib" data-a="xo" aria-label="Back">${icon('arrow-left')}</button><b style="font-weight:500">Exclude object</b></div><svg viewBox="0 0 ${mx} ${mx}" style="width:100%;max-height:260px;background:rgba(0,0,0,.18);border-radius:12px">${[1, 2, 3, 4, 5].map((i) => `<path d="M${(i * mx) / 6} 0V${mx}M0 ${(i * mx) / 6}H${mx}" stroke="rgba(255,255,255,.06)"/>`).join('')}${(x.objects || []).filter((o) => o.polygon).map((o) => `<polygon data-a="pick" data-v="${esc(o.name)}" points="${o.polygon.map((p) => `${+p[0]},${mx - p[1]}`).join(' ')}" fill="${out.includes(o.name) ? 'rgba(224,103,90,.25)' : this.pick === o.name ? 'rgba(240,179,80,.55)' : 'rgba(185,190,196,.55)'}" stroke="${o.name === x.current_object ? '#5B9BD8' : 'rgba(255,255,255,.3)'}" stroke-width="2" style="cursor:pointer"/>`).join('')}</svg>${names.map((o) => `<div class="it"><button class="n" style="text-align:left;height:36px;${this.pick === o ? 'color:var(--warning-color)' : ''}" data-a="pick" data-v="${esc(o)}">${esc(nm(o))}${o === x.current_object ? ' <span class="sub">printing now</span>' : ''}</button>${out.includes(o) ? '<span class="sub">Excluded</span>' : ''}</div>`).join('')}${this.pick && !out.includes(this.pick) ? `<button class="pill ${this.armed === 'xgo' ? 'arm' : 'hot'}" style="width:100%;margin-top:8px" data-a="xgo">${this.armed === 'xgo' ? 'Tap again. This cannot be undone.' : `Exclude ${esc(nm(this.pick))}`}</button>` : ''}`; }
-  async act(a, v) {
+    return `<div class="row" style="margin-bottom:8px"><button class="ib" data-a="xo" aria-label="Back">${icon('arrow-left')}</button><b style="font-weight:500">Exclude object</b></div><svg viewBox="0 0 ${mx} ${mx}" style="width:100%;max-height:260px;background:rgba(0,0,0,.18);border-radius:12px">${[1, 2, 3, 4, 5].map((i) => `<path d="M${(i * mx) / 6} 0V${mx}M0 ${(i * mx) / 6}H${mx}" stroke="rgba(255,255,255,.06)"/>`).join('')}${(x.objects || []).filter((o) => o.polygon).map((o) => `<polygon data-a="pick" data-v="${esc(o.name)}" points="${o.polygon.map((p) => `${+p[0]},${mx - p[1]}`).join(' ')}" fill="${out.includes(o.name) ? 'rgba(224,103,90,.25)' : this.pick === o.name ? 'rgba(240,179,80,.55)' : 'rgba(185,190,196,.55)'}" stroke="${o.name === x.current_object ? '#5B9BD8' : 'rgba(255,255,255,.3)'}" stroke-width="2" style="cursor:pointer"/>`).join('')}</svg>${names.map((o) => `<div class="it"><button class="n" style="text-align:left;height:36px;${this.pick === o ? 'color:var(--warning-color)' : ''}" data-a="pick" data-v="${esc(o)}">${esc(nm(o))}${o === x.current_object ? ' <span class="sub">printing now</span>' : ''}</button>${out.includes(o) ? '<span class="sub">Excluded</span>' : ''}</div>`).join('')}${this.pick && !out.includes(this.pick) ? `<button class="pill hot" style="width:100%;margin-top:8px" data-a="xgo">Exclude ${esc(nm(this.pick))}</button>` : ''}`; }
+  async act(a, v, b, e) {
     const m = this.m, go = (x, p) => this.run(m.rpc(x, p, 60000));
-    if (a === 'tab') { this.tab = +v; this.sheet = null; this.xo = false; if (+v === 3) this.lists(); }
+    if (a === 'open' && e && (e.ctrlKey || e.metaKey) && this.cur === 1) { this.ms = this.ms || new Set(); a = 'mtog'; }
+    if (a === 'tab') { this.tab = +v; this.sheet = null; this.xo = false; this.ms = null; if (+v === 3) this.lists(); }
     else if (a === 'flt') { this.f = +v; this.max = 8; } else if (a === 'more') this.max = 999; else if (a === 'hmore') this.hmax += 10;
     else if (a === 'met') this.met = +v; else if (a === 'day') this.day = this.day === v ? null : v;
     else if (a === 'stats') { this.stats = !this.stats; try { localStorage.setItem('k2pc-print-stats', this.stats ? 'on' : 'off'); } catch (e) { /* private mode */ } }
     else if (a === 'open') { if (!this.files.some((f) => f.path === v)) this.say('This file is no longer on the printer'); else this.sheet = { path: v, sel: {}, src: this.m.s.box && cfsOff(this.m.s.box) ? 'ext' : 'cfs' }; }
     else if (a === 'gone') this.say('This file is no longer on the printer');
     else if (a === 'back') this.sheet = null; else if (a === 'src') { if (!(v === 'cfs' && cfsGone(this.m.s.box))) this.sheet.src = v; }
-    else if (a === 'pause') { if (this.arm('pause')) go('printer.print.pause'); } else if (a === 'resume') go('printer.print.resume');
-    else if (a === 'cancel') { if (this.arm('cancel')) go('printer.print.cancel'); }
-    else if (a === 'estop') { if (this.arm('estop')) go('printer.emergency_stop'); }
-    else if (a === 'fw') { if (this.arm('fw')) go('printer.firmware_restart'); }
+    else if (a === 'pause') { if (await this.sure('⏸️ Pause the print?', `<b>${esc(nice(this.file || ''))}</b> stops where it is. You can resume it.`, 'Pause')) go('printer.print.pause'); } else if (a === 'resume') go('printer.print.resume');
+    else if (a === 'cancel') { if (await this.sure('🛑 Cancel the print?', `<b>${esc(nice(this.file || ''))}</b> stops for good. It cannot be resumed.`, 'Cancel print', true, 'Keep printing')) go('printer.print.cancel'); }
+    else if (a === 'estop') { if (await this.sure('🚨 Emergency stop?', 'Heaters, motors and the print stop right now. Then the firmware must restart.', 'Stop now', true)) go('printer.emergency_stop'); }
+    else if (a === 'fw') { if (await this.sure('🔄 Restart the firmware?', 'Klipper restarts. Anything printing now is lost.', 'Restart', m.busy)) go('printer.firmware_restart'); }
     else if (a === 'xo') { this.xo = !this.xo; this.pick = null; } else if (a === 'pick') { this.pick = v; this.armed = null; }
-    else if (a === 'xgo') { if (this.arm('xgo')) { const n = this.pick; this.pick = null; this.run(m.gcode(`EXCLUDE_OBJECT NAME=${n}`)); } }
+    else if (a === 'xgo') { const n = this.pick; if (n && await this.sure('✂️ Skip this object?', `<b>${esc(n)}</b> is not printed for the rest of this print. This cannot be undone.`, 'Skip object', true)) { this.pick = null; this.run(m.gcode(`EXCLUDE_OBJECT NAME=${n}`)); } }
     else if (a === 'unq' || a === 'qup') { const q = await this.run(this.loadQ()); if (q) { const i = +v, f = this.queue[i], k = q.indexOf(f); if (k >= 0) { if (a === 'unq') q.splice(k, 1); else if (k > 0) q.splice(k - 1, 0, q.splice(k, 1)[0]); } await this.run(this.saveQ(q)); } }
     else if (a === 'addq') { const p = this.sheet.path, q = await this.run(this.loadQ()); if (q) { if (q.includes(p)) this.say('Already in the queue', 'ok'); else if ((await this.run(this.saveQ([...q, p]))) !== undefined) this.say(`Added to the queue, number ${q.length + 1}`, 'ok'); this.sheet = null; } }
-    else if (a === 'del') { const p = this.sheet.path; if (m.busy && p === this.file) this.say('This file is printing now'); else if (this.arm('del')) { const r = await go('server.files.delete_file', { path: 'gcodes/' + p }); if (r) { this.sheet = null; this.say('File deleted', 'ok'); this.lists(); } } }
+    else if (a === 'del') { const p = this.sheet.path; if (m.busy && p === this.file) this.say('This file is printing now'); else if (await this.sure('🗑️ Delete this file?', `<b>${esc(nice(p))}</b> is removed from the printer.`, 'Delete', true)) { const r = await go('server.files.delete_file', { path: 'gcodes/' + p }); if (r) { this.sheet = null; this.say('File deleted', 'ok'); this.lists(); } } }
+    else if (a === 'msel') this.ms = this.ms ? null : new Set();
+    else if (a === 'mtog') { if (this.ms) { if (this.ms.has(v)) this.ms.delete(v); else this.ms.add(v); } }
+    else if (a === 'mall') { const { r } = this.shown(); if (this.ms) { if (r.length && r.every((f) => this.ms.has(f.path))) r.forEach((f) => this.ms.delete(f.path)); else r.forEach((f) => this.ms.add(f.path)); } }
+    else if (a === 'mdel') { const ps = [...(this.ms || [])], skip = ps.filter((p) => m.busy && p === this.file), todo = ps.filter((p) => !skip.includes(p)); if (!todo.length) { if (skip.length) this.say('This file is printing now'); }
+      else if (await this.sure(`🗑️ Delete ${todo.length} file${todo.length > 1 ? 's' : ''}?`, `${todo.slice(0, 6).map((p) => `<b>${esc(nice(p))}</b>`).join('<br>')}${todo.length > 6 ? `<br>and ${todo.length - 6} more` : ''}<br><br>They are removed from the printer.${skip.length ? ' The file printing now is kept.' : ''}`, `Delete ${todo.length}`, true)) {
+        let ok = 0; const bad = []; for (const p of todo) { try { await m.rpc('server.files.delete_file', { path: 'gcodes/' + p }, 60000); ok++; this.ms && this.ms.delete(p); } catch (x) { bad.push(nice(p)); } }
+        this.say(bad.length ? `${ok} deleted, ${bad.length} failed: ${bad.slice(0, 3).join(', ')}` : `${ok} file${ok > 1 ? 's' : ''} deleted`, bad.length ? 'bad' : 'ok'); if (!bad.length) this.ms = null; this.lists(); } }
     else if (a === 'print') this.print();
     this.later(0);
   }
   async print() {
     const h = this.sheet, m = this.m; if (!h || this.starting) return;
     if (h.stop) return this.say('Choose a slot with filament', 'bad');
+    { const box = m.s.box, gone = cfsGone(box), ext = !!box && (gone || h.src === 'ext'), name = esc(nice(h.path));
+      if (ext) { // a wrong tap on the External spool tab is easy: confirm it
+        const r = await this.ask('⚠️ External spool?', `<b>${name}</b> · CFS off for this print`, [['no', 'Cancel'], ...(gone ? [] : [['cfs', 'Use CFS']]), ['ok', 'Yes, Ext', 'go']]);
+        if (r === 'cfs') { h.src = 'cfs'; this.say('Changed to the CFS slots. Check the slots, then tap Print.', 'ok'); return; }
+        if (r !== 'ok') return; }
+      else if (box) { // external filament left in the PTFE tube blocks the CFS from loading: it has to be pulled out by hand
+        const was = (await this.lastSrc()) === 'ext' || cfsOff(box);
+        if (was) { const ss = [...new Set(this.fil(this.md(h.path)).filter((f) => f.n <= 16).map((f) => h.sel[f.n] ?? this.mapOf(f.n)))].sort((x, y) => x - y).map((n) => `Slot ${n}`).join(', ');
+          if (!(await this.sure('🧵 Pull back the Ext filament!', `The last print used the external spool. Pull it out of the PTFE tube by hand, or the CFS can't load ${ss || 'the slot'}.`, 'Done, print'))) return; } } }
+    if (this.starting || this.sheet !== h) return;
     this.starting = true; this.later(0);
     try {
       const st = (await m.rpc('printer.objects.query', { objects: { print_stats: ['state'] } })).status.print_stats.state;
@@ -375,6 +407,7 @@ ${busy || !ready ? `<div class="ln sub">${busy ? 'The printer is busy. You can a
         if (!ok()) throw new Error('The printer did not accept the slot choice. Nothing was started.');
       }
       await m.rpc('printer.print.start', { filename: h.path }, 60000);
+      await m.rpc('server.database.post_item', { namespace: 'k2_card', key: 'last_source', value: { src: ext ? 'ext' : 'cfs', file: h.path, t: Math.round(Date.now() / 1000) } }).catch(() => null);
       const q = await this.loadQ().catch(() => null); if (q && q.includes(h.path)) await this.saveQ(q.filter((x) => x !== h.path)).catch(() => null);
       this.sheet = null; this.tab = undefined; this.say('Print started', 'ok');
     } catch (e) { this.say(e.message); }
@@ -582,7 +615,7 @@ canvas{display:block;width:100%;touch-action:pan-y;cursor:grab;border-radius:12p
   start() { super.start(); if (this.m && this.m.state === 'ready') this.lists(); }
   keep() { try { localStorage.setItem('k2pc-mesh', JSON.stringify(this.o)); } catch (e) { /* private mode */ } this.draw(); }
   async work(label, code) { this.working = label; this.draw(); await this.run(this.m.gcode(code)); this.working = null; this.later(0); }
-  act(a, v) {
+  async act(a, v) {
     const o = this.o, m = this.m;
     if (a === 'top') { o.top = v === '1'; this.pick = null; return this.keep(); }
     if (a === 'src') { o.src = v; this.pick = null; return this.keep(); }
@@ -594,11 +627,11 @@ canvas{display:block;width:100%;touch-action:pan-y;cursor:grab;border-radius:12p
     if (a === 'see') { this.sel = this.sel === n ? null : n; this.pick = null; return this.draw(); }
     if (m.state !== 'ready' || m.busy || this.working) return;
     if (a === 'load') { this.sel = null; return void this.work(`Loading ${n}`, `BED_MESH_PROFILE LOAD="${n}"`); }
-    if (a === 'del') { if (this.arm('del' + v)) { this.sel = null; this.work(`Deleting ${n}`, `BED_MESH_PROFILE REMOVE="${n}"\n${this.saveCmd || 'SAVE_CONFIG'}`); } return; }
+    if (a === 'del') { if (await this.sure('🗑️ Delete this mesh?', `The saved mesh <b>${esc(n)}</b> is removed.`, 'Delete', true) && !m.busy) { this.sel = null; this.work(`Deleting ${n}`, `BED_MESH_PROFILE REMOVE="${n}"\n${this.saveCmd || 'SAVE_CONFIG'}`); } return; }
     if (a === 'save') { const i = this.$('nm'), s = i.value.trim(); if (!s) return this.say('Type a name first'); i.value = ''; return void this.work(`Saving ${s}`, `BED_MESH_PROFILE SAVE="${s}"\n${this.saveCmd || 'SAVE_CONFIG'}`); }
-    if (a === 'clr') { if (this.arm('clr')) this.work('Clearing the mesh', 'BED_MESH_CLEAR'); return; }
+    if (a === 'clr') { if (await this.sure('🧹 Clear the mesh?', 'The loaded mesh stops being used until one is loaded again.', 'Clear') && !m.busy) this.work('Clearing the mesh', 'BED_MESH_CLEAR'); return; }
     // leftover objects of the last print would shrink the measured area. At the end (or on an error) the nozzle goes off and the bed goes back to what it was
-    if (a === 'lev' && this.arm('lev')) { const off = `M104 S0\nM140 S${(m.s.heater_bed || {}).target || 0}`; this.sel = null;
+    if (a === 'lev' && await this.sure('📐 Measure a new mesh?', 'The printer heats and probes the bed. This takes a few minutes.', 'Measure') && !m.busy) { const off = `M104 S0\nM140 S${(m.s.heater_bed || {}).target || 0}`; this.sel = null;
       this.work('Leveling the bed. This takes several minutes.', `EXCLUDE_OBJECT_DEFINE RESET=1\nBED_LEVELING BED_TEMP=${this.bt} EXTRUDER_TEMP=150\n${off}`).then(() => { if (m.state === 'ready' && !m.busy && (m.s.extruder || {}).target > 0) m.gcode(off).catch(() => {}); }); }
   }
 }
@@ -740,6 +773,8 @@ def('k2pc-machine-card', K2MachineCard);
 // During a print a macro runs only with the padlock open.
 // left out on purpose: its ACCEL goes to Klipper as acceleration per Hz, far above what the printer can take
 const MACRO_HIDE = ['excitate_axis_at_freq'];
+// macros that only read: they run without a question
+const READS = /^(get_|query_|show_|help$|status$|slot_spools$)|_(status|query)$/;
 class K2MacroCard extends K2Base {
   constructor() { super(); this.pace = 2000; this.open = ''; try { this.open = localStorage.getItem('k2pc-macros') || ''; } catch (e) { /* private mode */ } this.spools = []; this.mac = null; this.sel = null; this.log = []; this.find = ''; }
   css() { return `
@@ -788,7 +823,10 @@ class K2MacroCard extends K2Base {
   act(a, v) {
     if (a === 'opn') { this.open = this.open === v ? '' : v; this.sel = null; try { localStorage.setItem('k2pc-macros', this.open); } catch (e) { /* private mode */ } return this.draw(); }
     if (a === 'sel') { this.sel = this.sel === v && !this.item(v).q ? null : v; this.shown = null; this.draw(); if (this.sel && this.item(v).q) this.exec(); return; }
-    if (a === 'run') this.exec(); }
+    if (a === 'run') this.confirmRun(); }
+  async confirmRun() { const n = this.sel; if (!n || this.stop(n)) return; const ps = [...this.pan.querySelectorAll('[data-p]')].filter((i) => i.value.trim()).map((i) => `${i.dataset.p}=${i.value.trim()}`);
+    if (!READS.test(n) && !(await this.sure(`▶️ Run ${n.toUpperCase()}?`, `${esc(this.desc(n))}${ps.length ? `<br><code>${esc(ps.join(' '))}</code>` : ''}`, 'Run'))) return;
+    if (this.sel === n) this.exec(); }
 }
 def('k2pc-macro-card', K2MacroCard);
 /* ---------- timelapse: the K2's own videos ---------- */
@@ -860,12 +898,12 @@ dialog{border:0;margin:0;padding:12px;box-sizing:border-box;width:100vw;max-widt
     this.$('bf').classList.toggle('on', !!this.ff || o.f !== 'all' || o.noise); this.put('bx', icon(full ? 'fullscreen-exit' : 'fullscreen')); this.$('bx').setAttribute('aria-label', full ? 'Close full screen' : 'Full screen');
     const v = this.$('cm').value.trim(), k = v.toUpperCase(), sg = !this.foc || !up || this.locked ? [] : !v ? this.old.slice(0, 6) : / /.test(v) || k.length < 2 ? [] : [...new Set([...(this.help || []).filter((x) => x.startsWith(k)), ...(this.help || []).filter((x) => x.includes(k))])].filter((x) => x !== k).slice(0, 8);
     this.put('sg', sg.length ? `<div class="sg">${sg.map((x) => `<button class="pill" data-a="use" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : '');
-    const dis = !up || this.locked; this.$('sd').classList.toggle('off', dis); this.$('cm').disabled = dis; this.put('bs', this.armed === 'send' ? 'Tap again' : 'Send'); this.$('bs').classList.toggle('arm', this.armed === 'send');
+    const dis = !up || this.locked; this.$('sd').classList.toggle('off', dis); this.$('cm').disabled = dis; this.put('bs', 'Send');
     this.put('nt', this.noteHtml() || (up && this.locked ? `<div class="msg">${icon('lock-outline')}<span style="flex:1">Locked while printing</span><button class="pill" style="flex:none;height:32px;padding:0 12px" data-a="unl">Unlock</button></div>` : ''));
     clearTimeout(this.tick); if (m.busy && this.left) this.tick = setTimeout(() => this.later(0), 1000);
   }
-  // during a print every command needs a second tap
-  send() { const c = this.$('cm'), v = c.value.trim(); if (!v || this.m.state !== 'ready' || this.locked) return; if (this.m.busy && !this.arm('send')) return;
+  // during a print every command is confirmed first
+  async send() { const c = this.$('cm'), v = c.value.trim(); if (!v || this.m.state !== 'ready' || this.locked) return; if (this.m.busy && !(await this.sure('⌨️ Send during the print?', `<code>${esc(v)}</code> goes to the printer while it prints.`, 'Send'))) return;
     c.value = ''; this.pos = -1; this.old = [v, ...this.old.filter((x) => x !== v)].slice(0, 30); this.end = true; try { localStorage.setItem('k2pc-console-cmd', JSON.stringify(this.old)); } catch (e) { /* private mode */ } this.run(this.m.gcode(v)); this.draw(); }
   act(a, v) {
     const o = this.o, keep = () => { this.end = true; try { localStorage.setItem('k2pc-console', JSON.stringify(o)); } catch (e) { /* private mode */ } this.draw(); };

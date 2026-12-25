@@ -2,7 +2,7 @@
 
 A Home Assistant dashboard card for the **Creality K2** (Pro, Plus, Max) with three optional modules:
 
-- **K2 printer**: current print, files, queue and history, temperatures, toolhead, extruder, machine limits, bed mesh in 3D, macros, console and timelapse.
+- **K2 printer**: current print, files (also deleting several at once), queue and history, temperatures, toolhead, extruder, machine limits, bed mesh in 3D, macros, console and timelapse.
 - **CFS**: the four slots of each CFS unit with colour, material, what is left, and the unit's humidity and temperature.
 - **Spoolman**: the spool in use and all your spools, linked to the CFS slots.
 
@@ -48,7 +48,7 @@ The card talks straight to the printer's **Moonraker** (the same channel Fluidd 
 1. Download `k2-printer-card.js` from the [latest release](https://github.com/paulorfo/k2-printer-card/releases/latest).
 2. Copy it to `/config/www/k2-printer-card/k2-printer-card.js`.
 3. **Settings → Dashboards → three-dot menu → Resources → Add resource**:
-   - URL: `/local/k2-printer-card/k2-printer-card.js?v=1.0.0`
+   - URL: `/local/k2-printer-card/k2-printer-card.js?v=1.1.0`
    - Type: **JavaScript module**
 4. Reload the browser. Change `?v=` whenever you update the file, so browsers fetch the new one.
 
@@ -144,6 +144,7 @@ trusted_clients:
 
 ## Good to know
 
+- Anything that cannot be taken back, or that moves or heats the printer from a list, asks in a pop-up first.
 - The card only keeps a connection open while it is on screen, and closes it when you leave the page.
 - Commands go to the printer as G-code, exactly as if you typed them in Fluidd. Panels that move the printer are locked while it prints.
 - **Level the bed** shows only when the printer has a `BED_LEVELING` macro (Creality firmware). **Save** uses `CXSAVE_CONFIG` when it exists, otherwise `SAVE_CONFIG`.
