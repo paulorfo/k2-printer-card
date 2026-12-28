@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 - 2026-12-27
+
+- Resume locks while a resume is under way, whether it was started here or elsewhere, and reads "Resuming…". Repeated taps used to queue several resumes; on the K2 the second run sets the nozzle target to 0 and purges again.
+
 ## 1.1.0 - 2026-12-25
 
 - A pop-up asks before anything that cannot be taken back or that moves the printer: pause, cancel, emergency stop, firmware restart, exclude object, delete file or mesh, clear or measure the mesh, a console command during a print, and running a macro (macros that only read run at once). It replaces the old "tap again"; taps in its first 450 ms are ignored, so a double tap cannot confirm it. Resetting the machine limits still takes two taps.

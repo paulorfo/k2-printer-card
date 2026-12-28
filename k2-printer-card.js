@@ -2,7 +2,7 @@
    A Creality K2 (Pro / Plus / Max) dashboard card with three optional modules: printer, CFS and Spoolman.
    It talks straight to the printer's Moonraker (the same channel Fluidd / Mainsail use), only while it is on screen,
    and reads temperature history from Home Assistant. https://github.com/paulorfo/k2-printer-card  MIT licence. */
-const K2_VERSION = '1.1.0';
+const K2_VERSION = '1.2.0';
 const TAG = 'k2-printer-card';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (n, st = '') => `<ha-icon icon="mdi:${n}"${st ? ` style="${st}"` : ''}></ha-icon>`;
@@ -36,6 +36,7 @@ const OBJECTS = {
   bed_mesh: null,
   heater_bed: ['temperature', 'target'],
   exclude_object: null,
+  idle_timeout: ['state'],
   box: ['map', 'enable', 'state', 'same_material', 'T1', 'T2', 'T3', 'T4'],
 };
 // "192.168.1.50", "192.168.1.50:7125", "http://k2.local:7125", "wss://proxy.example/printer" all work; no port = 7125
@@ -269,6 +270,12 @@ select.in{height:38px;width:auto;max-width:190px;font-size:13px;padding:0 6px}se
   // file filament n -> CFS slot, from the printer's own map (box.map: T1A..T4D -> T1A..T4D)
   mapOf(n) { const b = this.m.s.box, v = String((b && b.map && b.map['T' + Math.ceil(n / 4) + 'ABCD'[(n - 1) % 4]]) || ''), u = UNITS.indexOf(v.slice(0, 2)), i = 'ABCD'.indexOf(v[2]); return v.length === 3 && u >= 0 && i >= 0 ? u * 4 + i + 1 : n; }
   get file() { return (this.m.s.print_stats || {}).filename || ''; }
+  // Paused but running G-code = a resume (or another command) is under way: a second Resume would queue behind it,
+  // and on the K2 that second run sets the nozzle to 0 (seen 2026-12-27). So the button locks until it is done.
+  resumeHeld() { return this.m.job === 'paused' && ((this.m.s.idle_timeout || {}).state === 'Printing' || Date.now() - (this.resumeAt || 0) < 6000); }
+  resumeBtn() { if (!this.resumeHeld()) return `<button class="pill go" data-a="resume">${icon('play')}Resume</button>`;
+    const ours = Date.now() - (this.resumeAt || 0) < 240000 || ((this.m.s.extruder || {}).target || 0) >= 170;
+    return `<button class="pill go off" disabled aria-busy="true">${icon('timer-sand')}${ours ? 'Resuming…' : 'Busy…'}</button>`; }
   md(path) { const f = this.files.find((x) => x.path === path); return (f && f.md) || {}; }
   draw() {
     const m = this.m, up = m.state === 'ready', s = m.s, busy = up && m.busy, ps = s.print_stats || {};
@@ -293,7 +300,7 @@ select.in{height:38px;width:auto;max-width:190px;font-size:13px;padding:0 6px}se
   headBusy() { const ps = this.m.s.print_stats, t = this.times(), md = this.md(ps.filename), pr = this.m.job === 'printing', b = this.m.s.box, sl = this.slots(); const u = this.thumb(md, ps.filename, true);
     const ext = !!b && cfsOff(b), as = !ext && sl ? activeSlot(b) : 0, at = as ? sl.find((x) => x.n === as) : null; const a = (k, l, i, c) => `<button class="pill ${c || ''}" data-a="${k}">${i + l}</button>`;
     return `<div class="row" style="align-items:stretch;gap:14px"><div class="ph">${u ? `<img src="${esc(u)}" alt="">` : icon('cube-outline')}</div><div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:space-between"><div><div class="it" style="display:block;border:0;padding:0"><span class="t" style="font-weight:500;font-size:14px">${esc(nice(ps.filename))}</span></div><div class="sub" style="margin-top:4px">${pr ? '' : 'Paused. '}${ext ? 'External spool' : at ? `Slot ${at.n}, ${esc(at.label)}` : ''}</div></div><div><div class="row" style="align-items:baseline"><span style="font-size:29px;font-weight:500;line-height:1">${Math.floor(t.p * 100)}%</span><span class="sub">${t.left == null ? 'Preparing' : dur(t.left) + ' left'}</span></div><div class="bar"><div style="width:${(t.p * 100).toFixed(1)}%"></div></div></div></div></div>
-<div class="row" style="margin-top:12px">${pr ? a('pause', 'Pause', icon('pause', 'color:var(--warning-color)')) : `<button class="pill go" data-a="resume">${icon('play')}Resume</button>`}${((this.m.s.exclude_object || {}).objects || []).length > 1 ? `<button class="pill" data-a="xo">${icon('selection-remove', 'color:#6DB0E0')}Exclude</button>` : ''}${a('cancel', 'Cancel', icon('close', 'color:#EA954A'))}${a('estop', 'Stop', icon('alert-octagon-outline'), 'hot')}</div>`; }
+<div class="row" style="margin-top:12px">${pr ? a('pause', 'Pause', icon('pause', 'color:var(--warning-color)')) : this.resumeBtn()}${((this.m.s.exclude_object || {}).objects || []).length > 1 ? `<button class="pill" data-a="xo">${icon('selection-remove', 'color:#6DB0E0')}Exclude</button>` : ''}${a('cancel', 'Cancel', icon('close', 'color:#EA954A'))}${a('estop', 'Stop', icon('alert-octagon-outline'), 'hot')}</div>`; }
   headIdle() { const ps = this.m.s.print_stats || {}, w = { complete: 'Last print finished', cancelled: 'Last print was cancelled', error: 'Last print stopped with an error' }[ps.state]; const last = this.hist[0];
     return `<div class="row">${icon('printer-3d')}<div style="flex:1;min-width:0"><div style="font-weight:500">Ready to print</div><div class="sub n">${w && (ps.filename || last) ? `${w}: ${esc(nice(ps.filename || last.filename))}` : 'Choose a file below'}</div></div></div>`; }
   status() { const s = this.m.s, ps = s.print_stats || {}, mr = s.motion_report || {}, v = s.virtual_sdcard || {}, t = this.times(), b = this.m.busy; if (!b) return '<div class="sub" style="padding:6px 0">Nothing is printing. Pick a file in the Files tab.</div>';
@@ -358,7 +365,7 @@ ${busy || !ready ? `<div class="ln sub">${busy ? 'The printer is busy. You can a
     else if (a === 'open') { if (!this.files.some((f) => f.path === v)) this.say('This file is no longer on the printer'); else this.sheet = { path: v, sel: {}, src: this.m.s.box && cfsOff(this.m.s.box) ? 'ext' : 'cfs' }; }
     else if (a === 'gone') this.say('This file is no longer on the printer');
     else if (a === 'back') this.sheet = null; else if (a === 'src') { if (!(v === 'cfs' && cfsGone(this.m.s.box))) this.sheet.src = v; }
-    else if (a === 'pause') { if (await this.sure('⏸️ Pause the print?', `<b>${esc(nice(this.file || ''))}</b> stops where it is. You can resume it.`, 'Pause')) go('printer.print.pause'); } else if (a === 'resume') go('printer.print.resume');
+    else if (a === 'pause') { if (await this.sure('⏸️ Pause the print?', `<b>${esc(nice(this.file || ''))}</b> stops where it is. You can resume it.`, 'Pause')) go('printer.print.pause'); } else if (a === 'resume') { if (!this.resumeHeld()) { this.resumeAt = Date.now(); this.later(0); setTimeout(() => this.later(0), 6100); go('printer.print.resume'); } }
     else if (a === 'cancel') { if (await this.sure('🛑 Cancel the print?', `<b>${esc(nice(this.file || ''))}</b> stops for good. It cannot be resumed.`, 'Cancel print', true, 'Keep printing')) go('printer.print.cancel'); }
     else if (a === 'estop') { if (await this.sure('🚨 Emergency stop?', 'Heaters, motors and the print stop right now. Then the firmware must restart.', 'Stop now', true)) go('printer.emergency_stop'); }
     else if (a === 'fw') { if (await this.sure('🔄 Restart the firmware?', 'Klipper restarts. Anything printing now is lost.', 'Restart', m.busy)) go('printer.firmware_restart'); }
