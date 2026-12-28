@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0 - 2026-12-27
+
+- Spools are drawn as reels whose wound filament shrinks as it is used up, in the CFS and Spoolman blocks and on the start sheet.
+- Start sheet: pick the CFS slot by tapping its reel (type and grams left under each) instead of a drop-down.
+
 ## 1.2.0 - 2026-12-27
 
 - Resume locks while a resume is under way, whether it was started here or elsewhere, and reads "Resuming…". Repeated taps used to queue several resumes; on the K2 the second run sets the nozzle target to 0 and purges again.
